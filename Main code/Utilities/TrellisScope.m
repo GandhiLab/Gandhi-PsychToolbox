@@ -1215,7 +1215,7 @@ classdef TrellisScope < handle
 
         function xippmexInit(app)
             if app.inited, return; end
-            xippmex;                                        % connect to the NIP (idempotent)
+            xippmexConnect;                                 % connect to the NIP (idempotent)
             try
                 si = rigIni('state');
                 app.eyeCal = struct( ...

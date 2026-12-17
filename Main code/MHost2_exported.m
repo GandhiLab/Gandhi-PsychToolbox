@@ -1212,14 +1212,14 @@ classdef MHost2_exported < matlab.apps.AppBase
             % If xippmex cannot connect to Trellis, offer demo mode (simulated
             % xippmex). A real connection clears any stale demo flag so a
             % connected launch is never forced into demo.
-            try, s = xippmex(); catch, s = 0; end
+            try, s = xippmexConnect(); catch, s = 0; end
             if isequal(s, 1)
                 try, delete(demoFlagPath()); catch, end
                 return;
             end
             try
                 sel = uiconfirm(app.UIFigure, ...
-                    sprintf(['xippmex() returned %s -- Trellis is not connected.' ...
+                    sprintf(['xippmex(''tcp'') returned %s -- Trellis is not connected.' ...
                     newline newline 'Launch in DEMO mode with simulated data? ' ...
                     '(Drive eye/cursor with Mouse Mode; analog channels return a sine wave.)'], mat2str(s)), ...
                     'Trellis not found', 'Options', {'Demo mode','Continue anyway'}, ...
@@ -1533,8 +1533,11 @@ classdef MHost2_exported < matlab.apps.AppBase
                         % Liveness probe that KEEPS the connection open. The old setupDAQ +
                         % xippmex('close') pair left xippmex disconnected between checks, so
                         % idle digout (stop reward) and eye reads silently failed. Bare xippmex()
-                        % only reports the connection (it opens one just if none exists);
-                        % xippmex('time') read every stream's buffer and crashed MATLAB.
+                        % only reports the connection. Under TCP it no longer OPENS one, so this
+                        % check stays a bare xippmex() and must NOT use xippmexConnect(): 'tcp' is
+                        % a startup option, and xippmex('tcp') ERRORS on a live connection with
+                        % "command string 'tcp' not recognized". xippmex('time') is out too -- it
+                        % read every stream's buffer and crashed MATLAB.
                         try
                             ok = isequal(xippmex(), 1);
                         catch

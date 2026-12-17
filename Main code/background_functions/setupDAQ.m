@@ -1,9 +1,9 @@
 function daqStatus=setupDAQ(app)
 retryCount=0;
-daqStatus = xippmex;
+daqStatus = xippmexConnect;
 app.XippmexLamp.Color=[0,1,0];
 while daqStatus == 0
-    daqStatus = xippmex;
+    daqStatus = xippmexConnect;
     app.XippmexLamp.Color=[1,0,0];
     insToTxtbox(app, 'could not connect to the DAQ. Retrying')
     pause(5)

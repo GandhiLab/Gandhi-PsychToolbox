@@ -16,7 +16,9 @@ function [refreshed, ok] = xippmexRefresh(maxAgeS, waitS)
 %   after start on 2026-10-26, -27 and -28 (segfault in xippmex's own network
 %   thread, ModuleData::GetContDataBuffer). Closing after every trial, as main
 %   did until 2026-10-21, had crashes of its own on reopen, so reconnect rarely:
-%   30 min is far below the 2 h 39 m. A reconnect takes ~0.11 s on rig2.
+%   30 min is far below the 2 h 39 m. A reconnect took ~0.11 s on rig2 over
+%   UDP; over TCP it costs ~1.1 s (measured 2026-12-17), plus the waitS stream
+%   wait below, so keep calling this only between trials, never mid-trial.
 %   The age counts from the first call in this MATLAB session.
 persistent opened
 refreshed = false; ok = true;
@@ -36,7 +38,7 @@ refreshed = true;
 try, xippmex('close'); catch, end
 ok = false;
 for attempt = 1:3
-    try, ok = isequal(xippmex(), 1); catch, ok = false; end
+    try, ok = isequal(xippmexConnect(), 1); catch, ok = false; end
     if ok, break, end
     pause(0.5);
 end

@@ -22,7 +22,7 @@ addpath(filepaths_ini.GetValues('paths','xippmex'));
 % Demo mode: if MonkeyHost set the demo flag, swap to the simulated xippmex so
 % this renderer runs without Trellis too.
 if isfile(demoFlagPath()), enableDemoXippmex(filepaths_ini.GetValues('paths','xippmex')); end
-xippmex;
+xippmexConnect;
 vblhis=0;
 vbl=0;
 warning ('off','all');

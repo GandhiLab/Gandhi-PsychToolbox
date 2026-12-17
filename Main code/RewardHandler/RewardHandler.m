@@ -14,7 +14,7 @@ function RewardHandler
     
     % Initialize xippmex with error handling
     try
-        status = xippmex;
+        status = xippmex('tcp');
         if status ~= 1
             error('Failed to initialize xippmex');
         end

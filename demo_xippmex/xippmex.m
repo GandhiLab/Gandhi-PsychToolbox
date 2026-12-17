@@ -27,7 +27,7 @@ function varargout = xippmex(varargin)
     [varargout{1:max(nargout,1)}] = deal([]);
 
     switch lower(cmd)
-        case ''                                   % bare xippmex() -> connected
+        case {'', 'tcp'}                          % bare xippmex() or xippmex('tcp') -> connected
             varargout{1} = 1;
 
         case 'time'
