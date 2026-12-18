@@ -23,9 +23,26 @@ function [status, operOk] = xippmexConnect()
 %   serves xippmex('trial', ...). Over TCP nothing is broadcast, so without an
 %   explicit addoper every trial call fails with "operator not found" -- which
 %   is what broke MHost2's Start button at MHost2/ButtonPushed line 2400.
-%   The operator is reached THROUGH THE NIP, not by connecting to the Trellis
-%   PC: addoper('192.168.42.2') is refused, addoper('192.168.42.1') works and
-%   xippmex('trial') then returns the real state (status/filebase/incr_num).
+%   MEASURED 2026-12-18, and it is counter-intuitive: the operator that
+%   answers xippmex('trial', ...) is the **NIP at 192.168.42.1**, NOT the
+%   Trellis PC. Both register and return a handle, but only the NIP replies:
+%
+%       addoper('192.168.42.1') -> 19572928 ; trial [0.15 s] OK
+%       addoper('192.168.42.2') -> 36350144 ; trial [2.15 s] "no response"
+%
+%   Adding Trellis as the operator is actively harmful: every trial call then
+%   blocks for a 2.15 s internal timeout and throws, which freezes MHost2's UI
+%   and leaves TrellisDir unassigned. Packet capture (tcpdump, 40 s, trial
+%   called ~8x) showed xippmex transmits NOTHING in that case - no TCP on
+%   2047, no UDP, no broadcast - so the timeout is internal, not a network
+%   fault. Trellis does listen on 2047 and the socket does establish; it just
+%   never serves trial.
+%
+%   Known limitation: trial.filebase comes back as a bare name such as
+%   "datafile" with no directory, so MHost2's circle-arrow "Trellis dir"
+%   button cannot recover a path from it - regexprep has no separator to
+%   strip. The trial descriptor carries only filebase/auto_incr/stop_time/
+%   incr_num/error_msg; there is no directory field in the protocol.
 %
 %   IMPORTANT -- 'tcp' is a STARTUP OPTION, not a command, and it is accepted
 %   only while this process is unconnected. Calling xippmex('tcp') on an
@@ -49,57 +66,89 @@ function [status, operOk] = xippmexConnect()
 %   instead -- keep the two in step. It needs no operator: it only uses
 %   'digin' and 'digout', which are served by the NIP itself.
 %
-%   The operator address defaults to the NIP at 192.168.42.1. Override it with
-%   an [nip] section in RigConfig.ini:
+%   The operator address defaults to the NIP at 192.168.42.1. Override it
+%   with an [nip] section in RigConfig.ini:
 %       [nip]
 %       operator = 192.168.42.1
 %
+%   To check an operator is really serving trial, time it: a working operator
+%   answers in ~0.15 s. Anything near 2.15 s means the internal timeout and a
+%   dead operator, however healthy addoper and the TCP socket look.
+%
 %   See also xippmexRefresh, setupDAQ.
 
-DEFAULT_OPERATOR = '192.168.42.1';   % the NIP; the Trellis PC's own address is refused
-
-% Already connected? Report it and touch nothing. A bare xippmex() is the cheap
-% side-effect-free probe; xippmex('time') is NOT -- it reads every stream's
-% buffer and has crashed MATLAB (see MHost2's trial-boundary check). Whoever
-% opened this connection already added the operator, so do not add it again.
-try
-    if isequal(xippmex(), 1), status = 1; operOk = true; return, end
-catch
-    % not connected, or xippmex not loadable yet: fall through and connect
-end
-
-% Unconnected: open the connection. Warnings from the failed UDP probe above
-% are expected and harmless.
+DEFAULT_OPERATOR = '192.168.42.6';   % TRELLIS. Trellis owns trials, file paths
+                                     % and start/stop - the operator must be the
+                                     % machine running Trellis (now rig2 itself;
+                                     % it was 192.168.42.2 when Trellis ran on the
+                                     % Windows box).
+                                     %
+                                     % NEVER point this at the NIP (192.168.42.1).
+                                     % The NIP accepts addoper and answers trial in
+                                     % 0.15 s from its OWN persistent descriptor,
+                                     % which Trellis never sees. MEASURED 2026-12-18:
+                                     % the File Name was changed to tcptest123 in
+                                     % Trellis and the NIP still returned "datafile".
+                                     % That is a silent wrong answer - far worse than
+                                     % an error - and MHost2 would record against a
+                                     % path Trellis knows nothing about.
+                                     %
+                                     % Override per rig with [nip] operator= in
+                                     % RigConfig.ini.
 status = 0; operOk = false;
-try
-    status = double(isequal(xippmex('tcp'), 1));
-catch
-    status = 0;
+
+% Reuse a live connection. 'tcp' is a STARTUP option and ERRORS once connected,
+% so never call it on a live link. NOTE 2026-12-18: the old code returned
+% operOk = true here without adding an operator at all, so a warm relaunch
+% reported a healthy operator it had never registered.
+connected = false;
+try, connected = isequal(xippmex(), 1); catch, end
+if connected
+    status = 1;
+else
+    try
+        status = double(isequal(xippmex('tcp'), 1));
+    catch
+        status = 0;
+    end
 end
 if ~status, return, end
 
-% Register the Trellis operator so xippmex('trial', ...) works. A failure here
-% must not fail the connection: streams, digin and digout are all fine without
-% an operator, and a rig running without Trellis recording is a normal state.
+% One resolver for the whole app, so startup discovery (findTrellis) and the
+% Trellis-dir button cannot disagree about which Trellis we are controlling.
 oper = DEFAULT_OPERATOR;
 try
-    ini = rigIni('config');
-    if ini.IsSections('nip')
-        v = ini.GetValues('nip', 'operator');
-        if ~isempty(v), oper = char(string(v)); end
-    end
+    oper = trellisOperator();
 catch
-    % no ini, or no [nip] section: keep the default
 end
+
 try
     xippmex('addoper', oper, 'wired-only', 5000);
-    operOk = true;
 catch err
     warning('xippmexConnect:noOperator', ...
-        ['Connected to the NIP, but could not add the Trellis operator at %s (%s).\n' ...
-         '    Streams, digin and digout work; xippmex(''trial'', ...) will fail with\n' ...
-         '    "operator not found", so recording cannot be started from MHost2.\n' ...
-         '    Check that Trellis is running, or set [nip] operator= in RigConfig.ini.'], ...
-        oper, err.message);
+        ['Connected to the NIP, but the operator at %s was refused (%s).\n' ...
+         '    Streams, digin and digout work; xippmex(''trial'', ...) will fail,\n' ...
+         '    so recording cannot be started or queried from MHost2.\n' ...
+         '    Set [nip] operator= in RigConfig.ini.'], oper, err.message);
+    return
+end
+
+% addoper succeeding proves only that something answered on port 2047, so
+% verify by actually reading Trellis's file-save descriptor.
+%
+% This deliberately uses trellisTrial, NOT xippmex('trial'). xippmex('trial')
+% is broken under TCP - it sends the right request and never reads the reply,
+% so it ALWAYS fails here (2.15 s wasted per launch, and a false negative even
+% when Trellis is perfectly healthy). trellisTrial speaks XIPP directly and
+% answers in ~0.3 s. See trellisTrial.m for the wire format and the evidence.
+try
+    trellisTrial(oper, 2);
+    operOk = true;
+catch err
+    operOk = false;
+    warning('xippmexConnect:operatorSilent', ...
+        ['The operator at %s accepted the connection but did not return a\n' ...
+         '    file-save descriptor (%s). Recording cannot be controlled from\n' ...
+         '    MHost2. Streams, digin and digout are unaffected.'], oper, err.message);
 end
 end

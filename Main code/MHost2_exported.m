@@ -1209,20 +1209,66 @@ classdef MHost2_exported < matlab.apps.AppBase
         end
 
         function checkTrellisOrDemo(app)
-            % If xippmex cannot connect to Trellis, offer demo mode (simulated
-            % xippmex). A real connection clears any stale demo flag so a
-            % connected launch is never forced into demo.
+            % Find Trellis on the network FIRST, then bring up xippmex:
+            %   none found    -> offer DEMO mode (simulated xippmex)
+            %   exactly one   -> control it
+            %   more than one -> ask which one to control
+            % Only a machine that ANSWERS the file-save probe counts as Trellis.
+            % The NIP (192.168.42.1) also listens on XIPP port 2047 but does not
+            % serve that property, so it can never be picked by mistake -- it
+            % would otherwise reply with a stale descriptor that looks like
+            % success (see trellisTrial.m).
+            addrs = {};
+            try
+                addrs = findTrellis();
+            catch
+                addrs = {};
+            end
+
+            if numel(addrs) > 1
+                try
+                    if numel(addrs) <= 4
+                        sel = uiconfirm(app.UIFigure, ...
+                            ['Trellis is running on more than one machine.' newline ...
+                             'Which one should MHost2 control?'], ...
+                            'Choose Trellis', 'Options', addrs, 'DefaultOption', 1);
+                        pick = find(strcmp(addrs, sel), 1);
+                    else
+                        pick = listdlg('PromptString', 'Which Trellis should MHost2 control?', ...
+                            'SelectionMode', 'single', 'ListString', addrs, ...
+                            'Name', 'Choose Trellis', 'ListSize', [320 140]);
+                    end
+                    if ~isempty(pick), addrs = addrs(pick); end
+                catch
+                end
+            end
+
+            if ~isempty(addrs)
+                trellisOperator(addrs{1});
+                app.insToTxtbox(['Trellis found at ' addrs{1}]);
+            end
+
             try, s = xippmexConnect(); catch, s = 0; end
-            if isequal(s, 1)
+
+            if isequal(s, 1) && ~isempty(addrs)
                 try, delete(demoFlagPath()); catch, end
                 return;
             end
+
+            if isempty(addrs)
+                msg = ['Trellis is not running on this network.' newline newline ...
+                       'Launch in DEMO mode with simulated data? ' ...
+                       '(Drive eye/cursor with Mouse Mode; analog channels return a sine wave.)'];
+            else
+                msg = sprintf(['Trellis is at %s, but xippmex(''tcp'') returned %s' ...
+                       ' -- the NIP is not connected.' newline newline ...
+                       'Launch in DEMO mode with simulated data? ' ...
+                       '(Drive eye/cursor with Mouse Mode; analog channels return a sine wave.)'], ...
+                       addrs{1}, mat2str(s));
+            end
             try
-                sel = uiconfirm(app.UIFigure, ...
-                    sprintf(['xippmex(''tcp'') returned %s -- Trellis is not connected.' ...
-                    newline newline 'Launch in DEMO mode with simulated data? ' ...
-                    '(Drive eye/cursor with Mouse Mode; analog channels return a sine wave.)'], mat2str(s)), ...
-                    'Trellis not found', 'Options', {'Demo mode','Continue anyway'}, ...
+                sel = uiconfirm(app.UIFigure, msg, 'Trellis not found', ...
+                    'Options', {'Demo mode','Continue anyway'}, ...
                     'DefaultOption', 1, 'CancelOption', 2);
                 if strcmp(sel, 'Demo mode')
                     enableDemoXippmex(app.filepaths.GetValues('paths','xippmex'));
@@ -2397,9 +2443,21 @@ classdef MHost2_exported < matlab.apps.AppBase
 
         % Button pushed function: Button
         function ButtonPushed(app, event)
-            trinfo=xippmex('trial');
-            pathNoName=regexprep(trinfo.filebase, '[/\\][^/\\]*$', '');
-            app.TrellisDir.Value=pathNoName;
+            % Pull Trellis's recording directory. Uses trellisTrial, NOT
+            % xippmex('trial'): under TCP xippmex sends the correct request but
+            % never reads Trellis's 888-byte reply, so it throws "no response"
+            % after a 2.15 s timeout and this field stayed empty. trellisTrial
+            % speaks XIPP directly and returns the full path in ~0.4 s.
+            try
+                info = trellisTrial();
+                if isempty(info.dir)
+                    app.insToTxtbox('Trellis replied but no directory was found in it.');
+                else
+                    app.TrellisDir.Value = info.dir;
+                end
+            catch err
+                app.insToTxtbox(['Could not read the Trellis directory: ' err.message]);
+            end
         end
 
         % Button pushed function: resetsuccessButton
