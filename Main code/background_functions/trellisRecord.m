@@ -7,7 +7,13 @@ function info = trellisRecord(action, filebase, operAddr, timeoutSec)
 %   info = trellisRecord('status')    read the state without changing it
 %
 %   info has fields 'status' ('stopped'|'starting'|'recording'|'unknown'),
-%   'code', 'filebase', 'dir' and 'number' (the next file number).
+%   'code', 'filebase', 'dir' and 'number' (the file number this recording is
+%   using). 'incr_num' is a second name for 'number': that is what the field was
+%   called in the struct xippmex('trial') used to return, and MHost2 reads it
+%   under that name (Run_Experiment, where it becomes trial.trellis_trial_number).
+%   Measured, not assumed: 'number' holds steady across start, recording and stop
+%   and matches the file that is actually written - number=14 produced
+%   numtest0014.nev - so it names the current file, not the one after it.
 %
 %   WHY THIS EXISTS (2026-12-19): xippmex('trial','recording',...) cannot work
 %   under TCP. strace shows it sends ONLY the 12-byte read request, waits for a
@@ -181,12 +187,14 @@ end
 tail = p(pathOff+1:end);
 z = find(tail == 0, 1, 'first');
 if isempty(z), fb = ''; else, fb = char(tail(1:z-1)); end
+num = double(typecast(uint8(p(numberIx:numberIx+3)), 'int32'));
 info = struct( ...
     'status',   st, ...
     'code',     code, ...
     'filebase', fb, ...
     'dir',      regexprep(fb, '[/\\][^/\\]*$', ''), ...
-    'number',   double(typecast(uint8(p(numberIx:numberIx+3)), 'int32')));
+    'number',   num, ...
+    'incr_num', num);   % xippmex's name for the same thing; MHost2 reads this
 end
 
 function iClose(c) %#ok<INUSD>
