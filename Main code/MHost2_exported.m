@@ -369,7 +369,7 @@ classdef MHost2_exported < matlab.apps.AppBase
                 while ~app.STOPButton.Value && app.post_trial_procedure_complete
                     app.post_trial_procedure_complete = 0;
                     try
-                        xippmex('trial', 'stopped'); %force xippmex to end previous trial
+                        trellisRecord('stop'); %force an end to any previous trial
                     catch
 
                     end
@@ -469,13 +469,13 @@ classdef MHost2_exported < matlab.apps.AppBase
                         trellisrecording=1;
                         app.STOPButton.Value = 0;
                         try
-                            trinfo=xippmex('trial', 'recording',app.trellis_filebase,[],[1]);%
+                            trinfo=trellisRecord('start', app.trellis_filebase);  % was xippmex('trial','recording',...), which never sent the command
                         catch
                             app.insToTxtbox('could not start trial for some reason. Trying to restart.')
                             try
-                                xippmex('trial', 'stopped');
+                                trellisRecord('stop');
                                 pause(0.01)
-                                trinfo=xippmex('trial', 'recording',app.trellis_filebase,[],[1]);
+                                trinfo=trellisRecord('start', app.trellis_filebase);
                                 app.insToTxtbox('restart successful')
                             catch
                                 app.insToTxtbox('could not start trellis trial. stopping.')
@@ -816,11 +816,11 @@ classdef MHost2_exported < matlab.apps.AppBase
 
                     if trellisrecording ==1
                         try
-                            xippmex('trial', 'stopped');
+                            trellisRecord('stop');
                         catch
                             app.insToTxtbox('Could not stop trellis trial recording. Are there issues with trellis? retrying');
                             try
-                                xippmex('trial', 'stopped');
+                                trellisRecord('stop');
                             catch
                                 app.insToTxtbox('Retry failed. Stopping trials.');
                                 app.STOPButton.Value = 1;
@@ -1635,7 +1635,7 @@ classdef MHost2_exported < matlab.apps.AppBase
 
             mh.evalgraphics('gr.diode_color=[0;0;0]; disp("end trial diode off");')
             try
-                xippmex('trial', 'stopped');
+                trellisRecord('stop');
             catch
                 % do nothing
             end
