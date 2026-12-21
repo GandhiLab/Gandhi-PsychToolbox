@@ -33,7 +33,7 @@ if isempty(listening), listening = candidates; end   % scan unavailable: probe a
 for i = 1:numel(listening)
     a = listening{i};
     try
-        info = trellisTrial(a, quickTimeout);
+        info = trellisTrial(a, quickTimeout, false);   % throwaway, not cached
         if ~isempty(info.filebase)
             found{end+1} = a; %#ok<AGROW>
             details(end+1) = struct('addr', a, 'filebase', info.filebase); %#ok<AGROW>

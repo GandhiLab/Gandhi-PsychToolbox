@@ -1,9 +1,12 @@
-function info = trellisTrial(operAddr, timeoutSec)
+function info = trellisTrial(operAddr, timeoutSec, reuse)
 %TRELLISTRIAL Read Trellis's file-save descriptor directly over XIPP/TCP.
 %
 %   info = trellisTrial()                 the operator from trellisOperator()
 %   info = trellisTrial('192.168.42.2')   a specific machine
 %   info = trellisTrial(addr, 1.0)        short timeout, for probing
+%   info = trellisTrial(addr, 1.0, false)  a throwaway connection, not the
+%                                          cached one - for probing hosts that
+%                                          may not be Trellis at all
 %
 %   Returns a struct with fields 'filebase', 'dir' and 'raw'. Throws if the
 %   host is not listening, is not Trellis, or answers nothing.
@@ -33,6 +36,7 @@ function info = trellisTrial(operAddr, timeoutSec)
 
 if nargin < 1 || isempty(operAddr), operAddr = trellisOperator(); end
 if nargin < 2 || isempty(timeoutSec), timeoutSec = 3; end
+if nargin < 3 || isempty(reuse), reuse = true; end
 
 PORT   = 2047;
 PROC   = 150;     % Trellis's XIPP file-save processor
@@ -45,9 +49,18 @@ req(12) = uint8(bitshift(PROP, -8));
 
 info = struct('filebase', '', 'dir', '', 'raw', uint8([]));
 
-connectTO = max(1, ceil(timeoutSec));
-c = tcpclient(operAddr, PORT, 'Timeout', connectTO, 'ConnectTimeout', connectTO);
-pause(0.15);
+% Normally the one shared connection (see trellisConn). Probing is the
+% exception: findTrellis asks hosts that may not be Trellis, and caching a
+% connection to each of those would leave sockets open to machines we have no
+% further interest in.
+if reuse
+    c = trellisConn(operAddr, timeoutSec);
+else
+    connectTO = max(1, ceil(timeoutSec));
+    c = tcpclient(operAddr, PORT, 'Timeout', connectTO, ...
+                  'ConnectTimeout', connectTO);
+    pause(0.15);
+end
 write(c, req);
 
 buf = uint8([]);
@@ -60,7 +73,11 @@ while toc(t0) < timeoutSec
     end
     pause(0.05);
 end
-clear c;
+if ~reuse
+    % delete() is what actually releases the descriptor; clearing the variable
+    % only works when nothing else holds the handle.
+    try, delete(c); catch, end %#ok<NOCOM>
+end
 info.raw = buf;
 
 if isempty(buf)

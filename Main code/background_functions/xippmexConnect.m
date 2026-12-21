@@ -97,6 +97,14 @@ DEFAULT_OPERATOR = '192.168.42.6';   % TRELLIS. Trellis owns trials, file paths
                                      % RigConfig.ini.
 status = 0; operOk = false;
 
+% Which operator we have already registered on the CURRENT xippmex link.
+% setupDAQ calls this function once per trial, and addoper opens a connection
+% to the operator, so re-registering every trial is both pointless and a
+% candidate for the socket growth seen on 2026-12-21 (see trellisConn).
+% Registering once per link is the correct behaviour either way.
+persistent registeredOper
+if isempty(registeredOper), registeredOper = ''; end
+
 % Reuse a live connection. 'tcp' is a STARTUP option and ERRORS once connected,
 % so never call it on a live link. NOTE 2026-12-18: the old code returned
 % operOk = true here without adding an operator at all, so a warm relaunch
@@ -106,13 +114,14 @@ try, connected = isequal(xippmex(), 1); catch, end
 if connected
     status = 1;
 else
+    registeredOper = '';          % a fresh link has no operator registered yet
     try
         status = double(isequal(xippmex('tcp'), 1));
     catch
         status = 0;
     end
 end
-if ~status, return, end
+if ~status, registeredOper = ''; return, end
 
 % One resolver for the whole app, so startup discovery (findTrellis) and the
 % Trellis-dir button cannot disagree about which Trellis we are controlling.
@@ -122,15 +131,19 @@ try
 catch
 end
 
-try
-    xippmex('addoper', oper, 'wired-only', 5000);
-catch err
-    warning('xippmexConnect:noOperator', ...
-        ['Connected to the NIP, but the operator at %s was refused (%s).\n' ...
-         '    Streams, digin and digout work; xippmex(''trial'', ...) will fail,\n' ...
-         '    so recording cannot be started or queried from MHost2.\n' ...
-         '    Set [nip] operator= in RigConfig.ini.'], oper, err.message);
-    return
+if ~strcmp(registeredOper, oper)
+    try
+        xippmex('addoper', oper, 'wired-only', 5000);
+        registeredOper = oper;
+    catch err
+        registeredOper = '';
+        warning('xippmexConnect:noOperator', ...
+            ['Connected to the NIP, but the operator at %s was refused (%s).\n' ...
+             '    Streams, digin and digout work; xippmex(''trial'', ...) will fail,\n' ...
+             '    so recording cannot be started or queried from MHost2.\n' ...
+             '    Set [nip] operator= in RigConfig.ini.'], oper, err.message);
+        return
+    end
 end
 
 % addoper succeeding proves only that something answered on port 2047, so

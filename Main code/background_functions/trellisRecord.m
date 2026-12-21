@@ -56,7 +56,6 @@ if nargin < 2,                        filebase = ''; end
 if nargin < 3 || isempty(operAddr),   operAddr = trellisOperator(); end
 if nargin < 4 || isempty(timeoutSec), timeoutSec = 4; end
 
-PORT          = 2047;
 PROC_FILESAVE = 150;
 PROP_FILESAVE = 32767;
 SRC_IX        = 2;     % 1-based: the source byte, must be 0 on a write
@@ -74,17 +73,26 @@ switch lower(action)
             'action must be start, stop or status (got ''%s'').', action);
 end
 
-connectTO = max(1, ceil(timeoutSec));
-c = tcpclient(operAddr, PORT, 'Timeout', connectTO, 'ConnectTimeout', connectTO);
-cleaner = onCleanup(@() iClose(c));
-pause(0.15);
-
 req = uint8([3 0 0 0 0 0 0 0 PROC_FILESAVE 0 0 0]);
 req(11) = uint8(bitand(PROP_FILESAVE, 255));
 req(12) = uint8(bitshift(PROP_FILESAVE, -8));
-write(c, req);
 
-prop = iReadProp(c, timeoutSec);
+% One connection, reused across calls - see trellisConn for why opening one per
+% call leaked the rig to a standstill. If the cached connection has gone stale
+% (Trellis restarted between trials, say) the first exchange returns nothing;
+% drop it and rebuild once before giving up.
+prop = uint8([]);
+for attempt = 1:2
+    c = trellisConn(operAddr, timeoutSec);
+    try
+        write(c, req);
+        prop = iReadProp(c, timeoutSec);
+    catch
+        prop = uint8([]);
+    end
+    if ~isempty(prop), break, end
+    trellisConn('close');
+end
 if isempty(prop)
     error('trellisRecord:noReply', ...
         'Trellis at %s did not return its trial descriptor.', operAddr);
@@ -197,6 +205,3 @@ info = struct( ...
     'incr_num', num);   % xippmex's name for the same thing; MHost2 reads this
 end
 
-function iClose(c) %#ok<INUSD>
-clear c;
-end
